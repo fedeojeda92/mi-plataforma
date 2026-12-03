@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://postgres:postgres@localhost:5432/plataforma"
     redis_url: str = "redis://localhost:6379/0"
     anthropic_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 @lru_cache

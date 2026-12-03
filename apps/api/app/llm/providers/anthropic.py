@@ -6,10 +6,13 @@ API docs: https://docs.claude.com/en/api/messages
 """
 
 from collections.abc import Iterator, Sequence
+from typing import Any
 
 import httpx
 
-from app.llm.types import Completion, Message
+from app.llm.base import split_system
+from app.llm.http import post_json
+from app.llm.types import Completion, Message, Usage
 
 API_VERSION = "2026-10-21"
 
@@ -30,6 +33,13 @@ class AnthropicProvider:
         Guarda los headers que necesita cada petición:
         x-api-key, anthropic-version (API_VERSION) y content-type: application/json.
         """
+        if not api_key:
+            raise ValueError("AnthropicProvider needs an API key (set ANTHROPIC_API_KEY).")
+        self._headers = {
+            "x-api-key": api_key,
+            "anthropic-version": API_VERSION,
+            "content-type": "application/json",
+        }
         self.model = model
         self._client = client or httpx.Client(base_url=base_url, timeout=timeout)
 
@@ -41,7 +51,29 @@ class AnthropicProvider:
         Respuesta: "content" es una LISTA de bloques; el texto está en los de type == "text".
                    Tokens en usage.input_tokens / usage.output_tokens. Motivo en stop_reason.
         """
-        raise NotImplementedError("Kata 2: implementa AnthropicProvider.complete")
+        system, rest = split_system(messages)
+        body: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": max_tokens,
+            "messages": [{"role": m.role, "content": m.content} for m in rest],
+        }
+        if system:
+            body["system"] = system
+
+        data = post_json(self.name, self._client, "/v1/messages", json=body, headers=self._headers)
+
+        text = "".join(b["text"] for b in data["content"] if b["type"] == "text")
+        usage = data.get("usage", {})
+        return Completion(
+            text=text,
+            provider=self.name,
+            model=self.model,
+            usage=Usage(
+                input_tokens=usage.get("input_tokens", 0),
+                output_tokens=usage.get("output_tokens", 0),
+            ),
+            stop_reason=data.get("stop_reason"),
+        )
 
     def stream(self, messages: Sequence[Message], max_tokens: int = 1024) -> Iterator[str]:
         """TODO (Kata 3): mismo cuerpo + "stream": True.

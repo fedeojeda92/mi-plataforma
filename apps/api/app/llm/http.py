@@ -21,7 +21,16 @@ def to_provider_error(provider: str, response: httpx.Response) -> ProviderError:
     - El resto de los 4xx (400, 401, 404...) -> retryable=False.
     - Guarda el status_code en el error.
     """
-    raise NotImplementedError("Kata 2: implementa to_provider_error")
+    status = response.status_code
+    message = f"HTTP {status}: {response.text[:200]}"
+
+    if status == 429:
+        header = response.headers.get("retry-after")
+        retry_after = float(header) if header else None
+        return RateLimitError(provider, message, retry_after=retry_after)
+
+    retryable = status >= 500 or status in {408, 409}
+    return ProviderError(provider, message, status_code=status, retryable=retryable)
 
 
 def post_json(
@@ -44,7 +53,7 @@ def post_json(
     """
     response = client.post(url, json=json, headers=headers)
     if response.is_error:
-        raise ProviderError(provider, f"HTTP {response.status_code}")
+        raise to_provider_error(provider, response)
     data: dict[str, Any] = response.json()
     return data
 
