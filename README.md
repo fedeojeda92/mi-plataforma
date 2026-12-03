@@ -9,6 +9,7 @@ with linting, type checking, tests and CI from day one.
 - [uv](https://docs.astral.sh/uv/)
 - Docker (with Docker Compose)
 - make
+- [Ollama](https://ollama.com/) with `llama3.2` (`ollama pull llama3.2`)
 
 ## Quickstart
 
@@ -39,6 +40,29 @@ Check it works: open http://localhost:8000/health
 
 - Real values live in `.env`, which is git-ignored. Only `.env.example` (with placeholders) is committed.
 - [gitleaks](https://github.com/gitleaks/gitleaks) runs as a pre-commit hook and blocks any commit that contains an API key or password.
+
+## LLM gateway
+
+One entry point (`LLMGateway`) to talk to any model provider, with:
+
+- **Providers:** Ollama (local, free), Gemini and Anthropic, written with plain HTTP.
+- **Fallback:** providers are tried in order; if one is down, the next one answers.
+- **Retries:** transient errors (429, 5xx, timeouts) are retried with exponential backoff, respecting `Retry-After`.
+- **Streaming** and **structured outputs** validated with Pydantic (with self-correction).
+- **Cost tracking:** every call records tokens, cost and latency.
+
+Choose the providers in `.env`, in order of preference:
+
+```bash
+LLM_PROVIDERS=ollama,gemini
+```
+
+Endpoints:
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/chat` | Full answer with provider, model, usage and cost |
+| `POST` | `/chat/stream` | Server-Sent Events: `data: {"delta": "..."}` and `data: [DONE]` |
 
 ## Project structure
 
