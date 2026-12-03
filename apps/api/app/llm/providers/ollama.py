@@ -3,11 +3,12 @@
 API docs: https://github.com/ollama/ollama/blob/main/docs/api.md
 """
 
+import json
 from collections.abc import Iterator, Sequence
 
 import httpx
 
-from app.llm.http import post_json
+from app.llm.http import post_json, stream_post
 from app.llm.types import Completion, Message, Usage
 
 
@@ -59,4 +60,17 @@ class OllamaProvider:
         message.content; la última trae "done": true. Usa stream_post() y response.iter_lines(),
         y haz `yield` de cada pedazo que no esté vacío.
         """
-        raise NotImplementedError("Kata 3: implementa OllamaProvider.stream")
+        body = {
+            "model": self.model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "stream": True,
+            "options": {"num_predict": max_tokens},
+        }
+        with stream_post(self.name, self._client, "/api/chat", json=body) as response:
+            for line in response.iter_lines():
+                if not line:
+                    continue
+                data = json.loads(line)
+                chunk = data.get("message", {}).get("content", "")
+                if chunk:
+                    yield chunk

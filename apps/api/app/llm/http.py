@@ -75,5 +75,8 @@ def stream_post(
     - Si no: `yield response`.
     - Igual que post_json, convierte timeouts y errores de conexión en ProviderError.
     """
-    raise NotImplementedError("Kata 3: implementa stream_post")
-    yield  # hace que esta función sea un generador; bórralo cuando la implementes
+    with client.stream("POST", url, json=json, headers=headers) as response:
+        if response.is_error:
+            response.read()
+            raise to_provider_error(provider, response)
+        yield response

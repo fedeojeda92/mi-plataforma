@@ -5,13 +5,15 @@ here we build it by hand once so the SDK is no longer a black box.
 API docs: https://docs.claude.com/en/api/messages
 """
 
+import json
 from collections.abc import Iterator, Sequence
 from typing import Any
 
 import httpx
 
 from app.llm.base import split_system
-from app.llm.http import post_json
+from app.llm.errors import ProviderError
+from app.llm.http import post_json, stream_post
 from app.llm.types import Completion, Message, Usage
 
 API_VERSION = "2026-10-21"
@@ -84,4 +86,33 @@ class AnthropicProvider:
         - message_stop -> termina
         - Cualquier otro evento (ping, thinking...) se ignora.
         """
-        raise NotImplementedError("Kata 3: implementa AnthropicProvider.stream")
+        system, rest = split_system(messages)
+        body: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": max_tokens,
+            "messages": [{"role": m.role, "content": m.content} for m in rest],
+            "stream": True,
+        }
+        if system:
+            body["system"] = system
+
+        with stream_post(
+            self.name, self._client, "/v1/messages", json=body, headers=self._headers
+        ) as response:
+            for line in response.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                event = json.loads(line[5:].strip())
+                kind = event.get("type")
+
+                if kind == "content_block_delta" and event["delta"].get("type") == "text_delta":
+                    yield event["delta"]["text"]
+                elif kind == "error":
+                    error = event.get("error", {})
+                    raise ProviderError(
+                        self.name,
+                        error.get("message", "stream error"),
+                        retryable=error.get("type") == "overloaded_error",
+                    )
+                elif kind == "message_stop":
+                    return
