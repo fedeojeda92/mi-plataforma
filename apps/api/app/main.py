@@ -6,8 +6,10 @@ from fastapi import Depends, FastAPI, Request, Response
 
 from app import __version__
 from app.config import Settings, get_settings
+from app.routes.chat import router as chat_router
 
 app = FastAPI(title="Mi Plataforma", version=__version__)
+app.include_router(chat_router)
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
