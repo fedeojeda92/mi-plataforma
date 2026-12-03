@@ -51,7 +51,12 @@ def post_json(
     TODO (Rómpelo):
     - httpx.TimeoutException y httpx.TransportError -> ProviderError(retryable=True).
     """
-    response = client.post(url, json=json, headers=headers)
+
+    try:
+        response = client.post(url, json=json, headers=headers)
+    except httpx.TransportError as exc:
+        raise ProviderError(provider, f"Connection failed: {exc}", retryable=True) from exc
+
     if response.is_error:
         raise to_provider_error(provider, response)
     data: dict[str, Any] = response.json()
@@ -75,8 +80,12 @@ def stream_post(
     - Si no: `yield response`.
     - Igual que post_json, convierte timeouts y errores de conexión en ProviderError.
     """
-    with client.stream("POST", url, json=json, headers=headers) as response:
-        if response.is_error:
-            response.read()
-            raise to_provider_error(provider, response)
-        yield response
+
+    try:
+        with client.stream("POST", url, json=json, headers=headers) as response:
+            if response.is_error:
+                response.read()
+                raise to_provider_error(provider, response)
+            yield response
+    except httpx.TransportError as exc:
+        raise ProviderError(provider, f"Connection failed: {exc}", retryable=True) from exc
