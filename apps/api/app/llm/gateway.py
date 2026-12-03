@@ -11,6 +11,8 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.llm.base import LLMProvider
+from app.llm.errors import AllProvidersFailedError, ProviderError, RateLimitError
+from app.llm.pricing import estimate_cost
 from app.llm.types import Completion, Message, Usage
 
 
@@ -50,7 +52,14 @@ class LLMGateway:
     @property
     def total_cost(self) -> float:
         """TODO (Kata 5): suma de cost_usd de todos los records."""
-        raise NotImplementedError("Kata 5")
+        return sum(r.cost_usd for r in self.records)
+
+    def _wait(self, error: ProviderError, attempt: int) -> float:
+        if isinstance(error, RateLimitError) and error.retry_after is not None:
+            wait = error.retry_after
+        else:
+            wait = self.backoff_base * 2**attempt
+        return min(wait, self.max_backoff)
 
     def complete(self, messages: Sequence[Message], max_tokens: int = 1024) -> Completion:
         """TODO (Kata 5):
@@ -67,7 +76,43 @@ class LLMGateway:
                 y nunca más que max_backoff.
         Si ninguno funcionó: AllProvidersFailedError con la lista de errores.
         """
-        raise NotImplementedError("Kata 5: implementa LLMGateway.complete")
+        errors: list[ProviderError] = []
+        for provider in self.providers:
+            for attempt in range(self.max_retries + 1):
+                start = self._clock()
+                try:
+                    completion = provider.complete(messages, max_tokens=max_tokens)
+                except ProviderError as error:
+                    errors.append(error)
+                    self.records.append(
+                        CallRecord(
+                            provider=provider.name,
+                            model=provider.model,
+                            ok=False,
+                            latency_ms=(self._clock() - start) * 1000,
+                            error=str(error),
+                        )
+                    )
+                    last_attempt = attempt == self.max_retries
+                    if not error.retryable or last_attempt:
+                        break
+                    self._sleep(self._wait(error, attempt))
+                    continue
+
+                cost = estimate_cost(provider.name, completion.model, completion.usage)
+                self.records.append(
+                    CallRecord(
+                        provider=provider.name,
+                        model=completion.model,
+                        ok=True,
+                        latency_ms=(self._clock() - start) * 1000,
+                        usage=completion.usage,
+                        cost_usd=cost,
+                    )
+                )
+                return completion.model_copy(update={"cost_usd": cost})
+
+        raise AllProvidersFailedError(errors)
 
     def stream(self, messages: Sequence[Message], max_tokens: int = 1024) -> Iterator[str]:
         """TODO (Kata 5): devuelve el stream del primer proveedor que empiece a responder.
@@ -76,4 +121,17 @@ class LLMGateway:
         si falla con ProviderError, prueba el siguiente proveedor. Si funciona, haz yield
         de ese pedazo y del resto. Si todos fallan: AllProvidersFailedError.
         """
-        raise NotImplementedError("Kata 5: implementa LLMGateway.stream")
+        errors: list[ProviderError] = []
+        for provider in self.providers:
+            chunks = provider.stream(messages, max_tokens=max_tokens)
+            try:
+                first = next(chunks)
+            except StopIteration:
+                return
+            except ProviderError as error:
+                errors.append(error)
+                continue
+            yield first
+            yield from chunks
+            return
+        raise AllProvidersFailedError(errors)
