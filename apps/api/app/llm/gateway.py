@@ -7,6 +7,7 @@ Responsibilities:
 """
 
 import time
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
@@ -37,6 +38,7 @@ class LLMGateway:
         max_backoff: float = 30.0,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.perf_counter,
+        max_records: int = 1000,
     ) -> None:
         # `sleep` y `clock` se reciben por parámetro para que los tests no esperen de verdad.
         if not providers:
@@ -47,12 +49,13 @@ class LLMGateway:
         self.max_backoff = max_backoff
         self._sleep = sleep
         self._clock = clock
-        self.records: list[CallRecord] = []
+        self.records: deque[CallRecord] = deque(maxlen=max_records)
+        self._total_cost = 0.0
 
     @property
     def total_cost(self) -> float:
         """TODO (Kata 5): suma de cost_usd de todos los records."""
-        return sum(r.cost_usd for r in self.records)
+        return self._total_cost
 
     def _wait(self, error: ProviderError, attempt: int) -> float:
         if isinstance(error, RateLimitError) and error.retry_after is not None:
@@ -100,6 +103,7 @@ class LLMGateway:
                     continue
 
                 cost = estimate_cost(provider.name, completion.model, completion.usage)
+                self._total_cost += cost
                 self.records.append(
                     CallRecord(
                         provider=provider.name,
