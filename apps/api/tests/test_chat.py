@@ -64,3 +64,14 @@ def test_build_gateway_creates_a_gemini_provider() -> None:
     settings = Settings(llm_providers="gemini", gemini_api_key="test-key", _env_file=None)  # type: ignore[call-arg]
     gateway = build_gateway(settings)
     assert isinstance(gateway.providers[0], GeminiProvider)
+
+
+def test_chat_returns_503_without_leaking_errors(client_with: ClientFactory) -> None:
+    secret = "secret-internal-detail"
+    down = FakeProvider([ProviderError("fake", secret, retryable=False)])
+    client = client_with(down)
+
+    response = client.post("/chat", json=HELLO)
+
+    assert response.status_code == 503
+    assert secret not in response.text
