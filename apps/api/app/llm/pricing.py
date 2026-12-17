@@ -15,8 +15,9 @@ class Price:
     output_per_mtok: float
 
 
-# TODO (Kata 5): completa la tabla con los precios oficiales de Anthropic
-# (claude-haiku-5-5, claude-sonnet-5-5 y claude-opus-5-5). Verifícalos en la página de precios.
+# Official Anthropic API prices, USD per million tokens.
+# Source: https://platform.claude.com/docs/en/about-claude/pricing
+# Verified: 2026-12-17
 PRICES: dict[str, Price] = {
     "claude-haiku-5-5": Price(input_per_mtok=0.10, output_per_mtok=0.50),
     "claude-sonnet-5-5": Price(input_per_mtok=2.00, output_per_mtok=10.00),
